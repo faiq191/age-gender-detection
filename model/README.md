@@ -83,7 +83,9 @@ POST /predict
 Content-Type: multipart/form-data
 field: file = <photo>
 
-200 {"face_detected": true,  "gender": "Male", "age_class": 2, "age_range": "25-29", "approx_age": 27.4}
+200 {"face_detected": true,  "gender": "Male", "age_class": 2,
+     "age_range": "25-29", "approx_age": 27.4,
+     "gender_confidence": 0.81, "age_confidence": 0.44}
 200 {"face_detected": false, "gender": null,   "age_class": null}
 400 empty / unreadable image
 413 image larger than 10 MB
@@ -92,6 +94,41 @@ field: file = <photo>
 
 `age_class` indexes `kAgeRanges` in the app:
 `0 = 0-12, 1 = 13-24, 2 = 25-29, 3 = 30-39, 4 = 40+`.
+
+The two `*_confidence` fields are optional for the app but useful when
+debugging or when you want to show "umur terlalu dekat dengan batas kelas".
+
+## Face detection (classical CV, no deep learning)
+
+`backend/face_detect.py` uses only Haar cascades:
+
+- **Consensus**: `frontalface_alt2` and `frontalface_alt` must both find a box
+  in the same place (IoU > 0.3). One cascade alone accepts logos, anime and
+  cat faces; two rarely agree on a false positive.
+- **Eye verification**: the upper 60% of the box must contain at least one eye
+  (small boxes are upscaled before the eye cascade runs).
+- **Profile fallback**: if no frontal face survives, `profileface` is tried.
+
+On a mixed folder of 40 real-world images this removed every false positive
+(logos, anime, cats, comics) at the cost of one very dark ID-card photo.
+
+## Multi-crop averaging
+
+`predict_faces()` runs the model on three framings (1.0×, 1.1×, 1.2× padding)
+and averages the meta-learner probabilities. The model is sensitive to crop
+tightness — a single 10% shift could move the age class by one bucket — so
+averaging makes results far more stable at the cost of ~3× one prediction
+(still under a second).
+
+## Checking a folder of images
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe check_images.py "C:\path\to\photos" --predict
+```
+
+Prints `no face` or the full prediction with confidences, without starting the
+server.
 
 ## Pipeline parity with the notebook
 

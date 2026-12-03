@@ -171,3 +171,45 @@ class FaceModel:
             "age_range": self.age_names[age_class],
             "approx_age": round(approx_age, 1),
         }
+
+    def predict_faces(self, faces: list[np.ndarray]) -> dict[str, Any]:
+        """Average predictions over several crops of the same face.
+
+        The model is sensitive to how tightly the face is framed: a 10% change
+        in crop padding can move the age class by one bucket. Averaging the
+        meta-learner probabilities over a few framings is far more stable, and
+        costs only a few extra feature extractions.
+        """
+        if not faces:
+            raise ValueError("No faces supplied")
+
+        feats = []
+        for face in faces:
+            img = np.asarray(face, dtype=np.uint8)
+            if img.shape != (FACE_SIZE, FACE_SIZE):
+                raise ValueError(f"Expected {FACE_SIZE}x{FACE_SIZE}, got {img.shape}")
+            feats.append(extract_features(img))
+            feats.append(extract_features(np.ascontiguousarray(img[:, ::-1])))
+        z = self._project(np.stack(feats))
+
+        # Pairwise flip TTA per crop: crop i occupies rows 2i and 2i+1.
+        scores = {
+            n: self._tta_scores(n, z[0::2], z[1::2]) for n in self.meta_order
+        }
+        meta_x = np.hstack([scores[n] for n in self.meta_order])
+
+        gender_proba = self.meta["gender"].predict_proba(meta_x).mean(axis=0)
+        age_proba = self.meta["age_group"].predict_proba(meta_x).mean(axis=0)
+
+        gender_class = int(gender_proba.argmax())
+        age_class = int(age_proba.argmax())
+        approx_age = float(np.expm1(scores["svr_age"][:, 0]).mean())
+
+        return {
+            "gender": GENDER_NAMES.get(gender_class, "Unknown"),
+            "age_class": age_class,
+            "age_range": self.age_names[age_class],
+            "approx_age": round(approx_age, 1),
+            "gender_confidence": round(float(gender_proba.max()), 3),
+            "age_confidence": round(float(age_proba.max()), 3),
+        }

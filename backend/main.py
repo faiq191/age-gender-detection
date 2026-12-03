@@ -26,7 +26,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
 
-from face_detect import crop_face
+from face_detect import crop_faces
 from pipeline import FaceModel
 
 log = logging.getLogger("facescan")
@@ -89,21 +89,23 @@ async def predict(file: UploadFile = File(...)) -> dict[str, object]:
         raise HTTPException(status_code=413, detail="Image too large (max 10 MB).")
 
     # Normalise orientation/format via Pillow, then hand raw bytes to OpenCV.
+    # PNG keeps the pixels lossless — a JPEG re-encode shifts pixels enough to
+    # change what the Haar cascade finds.
     try:
         with Image.open(io.BytesIO(raw)) as im:
             im = im.convert("RGB")
             buf = io.BytesIO()
-            im.save(buf, format="JPEG", quality=95)
+            im.save(buf, format="PNG")
             normalised = buf.getvalue()
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail="Unreadable image.") from exc
 
-    face = crop_face(normalised)
-    if face is None:
+    faces = crop_faces(normalised)
+    if not faces:
         return {"face_detected": False, "gender": None, "age_class": None}
 
     try:
-        result = get_model().predict_face(face)
+        result = get_model().predict_faces(faces)
     except Exception as exc:  # noqa: BLE001
         log.exception("Inference failed")
         raise HTTPException(status_code=500, detail="Inference failed.") from exc
@@ -115,4 +117,6 @@ async def predict(file: UploadFile = File(...)) -> dict[str, object]:
         # Extra fields the current app ignores but are handy while debugging.
         "age_range": result["age_range"],
         "approx_age": result["approx_age"],
+        "gender_confidence": result["gender_confidence"],
+        "age_confidence": result["age_confidence"],
     }
