@@ -53,8 +53,8 @@ __pycache__/
 .venv/
 venv/
 
-# Trained model artifacts (large binaries — keep them out of git)
+# Trained model artifacts.
+# The .pkl bundle is tracked through Git LFS (see .gitattributes).
 backend/*.joblib
-backend/*.pkl
 backend/*.npz
 *.joblib
