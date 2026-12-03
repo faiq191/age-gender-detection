@@ -48,11 +48,25 @@ With `kUseMockService = false` the app POSTs the photo to
 ```
 
 `age_class` is an index into `kAgeRanges` (`0–12`, `13–24`, `25–29`, `30–39`,
-`40+`). Set `face_detected` to `false` when the cascade finds no face.
+`40+`). Set `face_detected` to `false` when the cascade finds nothing.
 
 The mock service returns sample labels after a short delay so the whole flow
 can be demoed before the model is deployed. **Mock values are not
 predictions** — do not present them as measurements.
+
+## Model & backend
+
+The trained model and the FastAPI server that serves it live in `model/` and
+`backend/` — see [`model/README.md`](model/README.md).
+
+```bash
+# one-time: copy face_model_v2.pkl from the notebook into backend/
+cd backend
+pip install -r requirements.txt
+uvicorn main:app --port 8000
+
+# then set kUseMockService = false in lib/app_state.dart
+```
 
 ## Design tokens
 

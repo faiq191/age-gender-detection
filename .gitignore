@@ -46,3 +46,15 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Python / backend
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Trained model artifacts (large binaries — keep them out of git)
+backend/*.joblib
+backend/*.pkl
+backend/*.npz
+*.joblib
