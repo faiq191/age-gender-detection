@@ -117,10 +117,9 @@ class _CaptureScreenState extends State<CaptureScreen>
   }
 
   Future<void> _fromGallery() async {
-    final file = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 90,
-    );
+    // No imageQuality: the picker re-encodes to JPEG when it is set, which
+    // blurs small faces before the detector ever sees them.
+    final file = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (file == null || !mounted) return;
     final bytes = await file.readAsBytes();
     if (!mounted) return;
@@ -199,23 +198,24 @@ class _CaptureScreenState extends State<CaptureScreen>
     final size = MediaQuery.sizeOf(context);
     final ratio = controller.value.aspectRatio;
 
+    // The camera frame is shown whole (contain), never cropped. `videoRect` is
+    // therefore the exact area that will be photographed, and the guide oval
+    // is placed inside it instead of floating on the screen.
+    final videoWidth = math.min(size.width, size.height * ratio);
+    final videoHeight = videoWidth / ratio;
+    final videoRect = Rect.fromCenter(
+      center: Offset(size.width / 2, size.height / 2),
+      width: videoWidth,
+      height: videoHeight,
+    );
+
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        // Camera feed, cropped to fill the screen.
-        ClipRect(
-          child: OverflowBox(
-            maxWidth: double.infinity,
-            maxHeight: double.infinity,
-            child: FittedBox(
-              fit: BoxFit.cover,
-              child: SizedBox(
-                width: size.width,
-                height: size.width / ratio,
-                child: CameraPreview(controller),
-              ),
-            ),
-          ),
+        // Camera feed, whole frame.
+        Positioned.fromRect(
+          rect: videoRect,
+          child: CameraPreview(controller),
         ),
 
         // Dimming veil + face guide + progress arc.
@@ -226,6 +226,7 @@ class _CaptureScreenState extends State<CaptureScreen>
               t: _arc.value,
               accent: p.accent,
               scrim: p.scrim,
+              videoRect: videoRect,
             ),
           ),
         ),
@@ -239,7 +240,7 @@ class _CaptureScreenState extends State<CaptureScreen>
             child: Padding(
               padding: const EdgeInsets.fromLTRB(60, 12, 60, 0),
               child: Text(
-                'Align your face within the oval.\n'
+                'Fill the oval with your face.\n'
                 'Hold still and face the light.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
@@ -297,7 +298,7 @@ class _CaptureScreenState extends State<CaptureScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      _StatusChip(label: 'Face detected'),
+                      _StatusChip(label: 'Fill the oval'),
                       SizedBox(height: 6),
                       _StatusChip(label: 'Hold still', warn: true),
                     ],
@@ -582,20 +583,27 @@ class _ViewfinderPainter extends CustomPainter {
     required this.t,
     required this.accent,
     required this.scrim,
+    required this.videoRect,
   });
 
   final double t;
   final Color accent;
   final Color scrim;
 
+  /// The area actually covered by the camera frame (contain, never cropped).
+  final Rect videoRect;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final ovalWidth = size.width * 0.56;
-    final ovalHeight = ovalWidth * 1.31;
+    // The backend crops a square box around the face with 10% padding. Guide
+    // the user with that same square, inscribed with a face-shaped oval
+    // (width/height ≈ 0.76). Filling the oval ≈ the framing the model saw
+    // during training.
+    final square = math.min(videoRect.width, videoRect.height) * 0.72;
     final rect = Rect.fromCenter(
-      center: Offset(size.width / 2, size.height * 0.46),
-      width: ovalWidth,
-      height: ovalHeight,
+      center: videoRect.center,
+      width: square * 0.76,
+      height: square,
     );
 
     // Dim everything except the oval.
@@ -632,5 +640,7 @@ class _ViewfinderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ViewfinderPainter oldDelegate) =>
-      oldDelegate.t != t || oldDelegate.accent != accent;
+      oldDelegate.t != t ||
+      oldDelegate.accent != accent ||
+      oldDelegate.videoRect != videoRect;
 }
