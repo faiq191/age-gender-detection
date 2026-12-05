@@ -55,6 +55,8 @@ venv/
 
 # Trained model artifacts.
 # The .pkl bundle is tracked through Git LFS (see .gitattributes).
+# v3 (.joblib) and the dlib landmark file are too large to push — keep local.
 backend/*.joblib
 backend/*.npz
+backend/*.dat
 *.joblib

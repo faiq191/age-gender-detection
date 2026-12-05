@@ -30,14 +30,20 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("folder", type=Path)
     ap.add_argument("--predict", action="store_true", help="also run the model")
-    ap.add_argument("--model", default="face_model_v2.pkl")
+    ap.add_argument("--model", default="face_model_v3.joblib")
     args = ap.parse_args()
 
     model = None
     if args.predict:
-        from pipeline import FaceModel
+        from pathlib import Path as _P
 
-        model = FaceModel(Path(__file__).with_name(args.model))
+        model_path = _P(__file__).with_name(args.model)
+        if model_path.suffix == ".joblib":
+            from pipeline_v3 import FaceModelV3 as _Model
+        else:
+            from pipeline import FaceModel as _Model
+
+        model = _Model(model_path)
 
     files = sorted(p for p in args.folder.rglob("*") if p.suffix.lower() in EXTS)
     if not files:

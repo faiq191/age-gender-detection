@@ -27,7 +27,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
 
 from face_detect import crop_faces
-from pipeline import FaceModel
 
 log = logging.getLogger("facescan")
 logging.basicConfig(level=logging.INFO)
@@ -35,17 +34,34 @@ logging.basicConfig(level=logging.INFO)
 BACKEND_DIR = Path(__file__).resolve().parent
 MODEL_PATH = os.environ.get(
     "FACESCAN_MODEL",
-    str(BACKEND_DIR / "face_model_v2.pkl"),
+    str(BACKEND_DIR / "face_model_v3.joblib"),
 )
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
-_model: FaceModel | None = None
+_model: object | None = None
 
 
-def get_model() -> FaceModel:
+def _build_model(path: Path):
+    """Pick the pipeline that matches the bundle format.
+
+    v3 (.joblib) needs dlib landmarks and per-block PCA; the older v2 (.pkl)
+    uses a single global PCA. Keeping both means you can fall back without
+    touching code: FACESCAN_MODEL=face_model_v2.pkl
+    """
+    if path.suffix == ".joblib":
+        from pipeline_v3 import FaceModelV3
+
+        return FaceModelV3(path)
+
+    from pipeline import FaceModel
+
+    return FaceModel(path)
+
+
+def get_model():
     global _model
     if _model is None:
-        _model = FaceModel(MODEL_PATH)
+        _model = _build_model(Path(MODEL_PATH))
     return _model
 
 

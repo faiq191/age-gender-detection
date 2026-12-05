@@ -4,8 +4,61 @@ Two folders, two jobs:
 
 | Folder | Contents | Purpose |
 | --- | --- | --- |
-| `model/` | `train.ipynb` | Training notebook (Colab). Produces `face_model_v2.pkl`. |
-| `backend/` | `main.py`, `pipeline.py`, `face_detect.py` | FastAPI server that loads the bundle and answers `/predict`. |
+| `model/` | `train.ipynb` | Training notebook v2 (Colab). Produces `face_model_v2.pkl`. |
+| `backend/` | `main.py`, `pipeline.py`, `pipeline_v3.py`, `face_detect.py` | FastAPI server that loads a bundle and answers `/predict`. |
+
+## Versions
+
+| Bundle | Pipeline module | Needs | Notes |
+| --- | --- | --- | --- |
+| `face_model_v2.pkl` | `pipeline.py` | none | one global PCA(350), 6 base models |
+| `face_model_v3.joblib` | `pipeline_v3.py` | dlib + `shape_predictor_68_face_landmarks.dat` | landmarks, alignment, BIF, per-block PCA, 11 base models |
+
+`backend/main.py` picks the module by file extension, and the active bundle is
+chosen with `FACESCAN_MODEL` (default `face_model_v3.joblib`):
+
+```powershell
+uvicorn main:app --port 8000                           # v3
+$env:FACESCAN_MODEL="face_model_v2.pkl"; uvicorn main:app --port 8000   # fallback
+```
+
+## v3 — what changed
+
+Still classical CV, no CNN. The gains come from better *inputs*, not a bigger
+network:
+
+1. **dlib landmarks** (`shape_predictor_68_face_landmarks.dat`, ERT — regression
+   trees, not a neural net) at 192 px, scaled back to the 48×48 crop.
+2. **Eye alignment**: an affine transform puts the eyes where they sat in the
+   training median. Absurd transforms (scale outside 0.8–1.25, rotation > 20°)
+   are skipped and the original crop is used.
+3. **BIF features**: 4 frequency bands × 8 orientations, max-pooled over two
+   scales, then max/std per 6×6 cell → 2304 dims. Total image features 7200.
+4. **Geometry features**: 210 landmark distance ratios normalised by the
+   inter-ocular distance.
+5. **Per-block PCA**: each block (hog6/8/12, lbp1/2, gabor, pix, bif, geo) has
+   its own StandardScaler + PCA, scaled so the component count acts as a block
+   weight.
+6. **Ordinal age** (`ord_lgb`: four "age > k?" binary models) and **per-gender
+   age SVR** combined into `svr_mix` using P(female).
+
+`svr_mix` is what `approx_age` reports, so the number is consistent with the
+gender branch rather than a gender-blind regression.
+
+### Extra files for v3 (not in git — 537 MB)
+
+```
+backend/face_model_v3.joblib                    439 MB
+backend/shape_predictor_68_face_landmarks.dat    100 MB
+```
+
+Download the landmark file once:
+
+```powershell
+python -c "import bz2,urllib.request as u,shutil; r=u.urlopen('http://dlib.net/files/shape_predictor_68_face_landmarks.dat.bz2'); open('t.bz2','wb').write(r.read()); shutil.copyfileobj(bz2.open('t.bz2','rb'), open('shape_predictor_68_face_landmarks.dat','wb'))"
+```
+
+Or point at an existing copy with `FACESCAN_LANDMARKS`.
 
 ## 1. Train (or reuse) the model
 
